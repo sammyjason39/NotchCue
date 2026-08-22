@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct NotchCueApp: App {
+struct TopNotchApp: App {
     @StateObject private var appState = AppState()
 
     var body: some Scene {
@@ -13,6 +13,17 @@ struct NotchCueApp: App {
         .windowStyle(.automatic)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .importExport) {
+                Button("Import Script…") {
+                    appState.presentImportPanel()
+                }
+                .keyboardShortcut("o", modifiers: [.command])
+
+                Button("Export Script…") {
+                    appState.presentExportPanel()
+                }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+            }
             PrompterCommands(appState: appState)
         }
 
@@ -32,6 +43,7 @@ struct PrompterCommands: Commands {
                 appState.startPrompter()
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
+            .disabled(!appState.canStartPrompter)
 
             Button("Stop Prompter") {
                 appState.stopPrompter()
@@ -59,6 +71,12 @@ struct PrompterCommands: Commands {
                 appState.nudgeScroll(by: 40)
             }
             .keyboardShortcut(.downArrow, modifiers: .shift)
+
+            Divider()
+
+            Toggle("Presentation Mode (Hide Editor)", isOn: $appState.settings.presentationMode)
+
+            Toggle("Mirror Text (Hardware Prompter)", isOn: $appState.settings.mirrorHorizontal)
         }
     }
 }

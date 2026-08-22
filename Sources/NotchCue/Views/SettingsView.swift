@@ -1,7 +1,11 @@
+import AppKit
 import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
+
+    @State private var showPrivacyTest = false
+    @State private var displayOptions: [DisplayOption] = []
 
     private let colorOptions = ["#FFFFFF", "#FFFF00", "#00FF88", "#66CCFF", "#FF8866"]
 
@@ -47,6 +51,33 @@ struct SettingsView: View {
                 Toggle("Show voice level meter", isOn: $appState.settings.showVoiceMeter)
             }
 
+            Section("Display") {
+                Picker("Prompter display", selection: $appState.settings.selectedDisplayNumber) {
+                    Text("Automatic (active display)").tag(DisplaySelection.automaticID)
+                    ForEach(displayOptions) { option in
+                        Text(option.name).tag(option.id)
+                    }
+                }
+                Text("Choose which screen the prompter opens on. If that display is disconnected, Top Notch falls back to the main display.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Hardware Teleprompter") {
+                Toggle("Mirror horizontally (beam-splitter glass)", isOn: $appState.settings.mirrorHorizontal)
+                Toggle("Flip vertically", isOn: $appState.settings.mirrorVertical)
+                Text("Mirroring lets reflected teleprompter glass read correctly. It applies only in Floating mode; the notch view is never mirrored.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Presentation") {
+                Toggle("Hide editor window while prompter runs", isOn: $appState.settings.presentationMode)
+                Text("Keeps only the prompter on screen. Menu commands still work: Stop (⌘.), speed (⌘↑ / ⌘↓), and scroll (⇧↑ / ⇧↓).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Scrolling") {
                 HStack {
                     Text("Default speed")
@@ -65,6 +96,29 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Microphone") {
+                Picker("Input device", selection: Binding(
+                    get: { appState.settings.selectedInputDeviceUID },
+                    set: { uid in
+                        appState.voiceMonitor.selectInputDevice(uid: uid, settings: appState.settings)
+                    }
+                )) {
+                    Text("System default").tag("")
+                    ForEach(appState.voiceMonitor.availableInputDevices) { device in
+                        Text(device.name).tag(device.uid)
+                    }
+                }
+
+                HStack {
+                    Text("Active input")
+                    Spacer()
+                    Text(appState.voiceMonitor.inputDeviceName)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .font(.caption)
+            }
+
             Section("Voice Calibration") {
                 HStack {
                     Text(appState.settings.voiceCalibrated ? "Calibrated" : "Not calibrated")
@@ -75,10 +129,26 @@ struct SettingsView: View {
                         appState.showOnboarding = true
                     }
                 }
+
+                Text("Calibration tunes the input level meter and the silence threshold for your mic and room. It does not change how words are recognized — Speech Sync uses Apple’s on-device speech recognition to match what you say to the script.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Privacy") {
                 Text("Scripts are stored locally in Application Support. The prompter window uses private screen sharing — it is hidden from recordings and screen shares.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle("Allow cloud speech recognition fallback", isOn: $appState.settings.allowServerSpeechRecognition)
+                Text("Speech Sync runs on-device by default. Enable this only if on-device recognition is unavailable for your language; when on, audio may be sent to Apple for recognition.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Button("Run Screen-Share Privacy Test…") {
+                    showPrivacyTest = true
+                }
+                Text("Verify the prompter stays hidden from Zoom, FaceTime, and screen recordings on your Mac.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -86,6 +156,17 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .padding()
         .frame(width: 460)
+        .sheet(isPresented: $showPrivacyTest) {
+            PrivacySelfTestView()
+                .environmentObject(appState)
+        }
+        .onAppear {
+            appState.voiceMonitor.refreshInputDevices()
+            displayOptions = DisplaySelection.options(from: NSScreen.screens)
+        }
+        .onChange(of: appState.settings.selectedDisplayNumber) { _, _ in
+            appState.windowManager.updateFrame(settings: appState.settings)
+        }
         .onChange(of: appState.settings.prompterWidth) { _, _ in
             appState.windowManager.updateFrame(settings: appState.settings)
         }

@@ -121,7 +121,7 @@ Do not add cloud sync, subscriptions, or cross-platform scope without explicit p
 
 ### P1 — Start prompter UX fragile
 
-Multiple clicks, async permission gates, and countdown overlay caused confusion. Partial fixes: `isLaunching` guard, default countdown 0, prominent Start button. Still verify single-click path after fresh install.
+`PrompterSessionState` (`idle` → `requestingPermissions` → `countingDown` → `running`) gates all start entry points, including the menu command. Partial fixes: `isLaunching`/`canStartPrompter`, default countdown 0, prominent Start button.
 
 ### P2 — XCTest does not run under `swift test` without Xcode
 

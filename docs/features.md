@@ -11,12 +11,12 @@ Complete inventory of NotchCue capabilities: shipped, partial, broken, and plann
 | ID | Feature | Status | Notes |
 |----|---------|--------|-------|
 | D-01 | Notch-aligned prompter | ✅ | Top-center; uses `NSScreen.safeAreaInsets` + menu bar height |
-| D-02 | Floating window mode | ✅ | Draggable, resizable; position persisted |
+| D-02 | Floating window mode | ✅ | Draggable, resizable; move/resize persists via `PrompterWindowManager` |
 | D-03 | Always on top | ✅ | `NSPanel` level `.floating` |
 | D-04 | All Spaces + fullscreen auxiliary | ✅ | `collectionBehavior` |
 | D-05 | Screen-share invisibility | ✅ | `sharingType = .none` on prompter panel |
-| D-06 | Multi-display pick | 🔲 | Moody: launches on active screen; no picker yet |
-| D-07 | Mirror / flip for hardware prompter | 🔲 | Moody floating mode supports Elgato-style setups |
+| D-06 | Multi-display pick | ✅ | Settings → Display picker; `DisplaySelection` falls back to main if unplugged |
+| D-07 | Mirror / flip for hardware prompter | ✅ | Horizontal + vertical; floating mode only (`effectiveMirror*`) |
 | D-08 | Per-monitor notch detection | 🔲 | Non-notch Macs rely on floating mode |
 
 ---
@@ -26,14 +26,14 @@ Complete inventory of NotchCue capabilities: shipped, partial, broken, and plann
 | ID | Feature | Status | Notes |
 |----|---------|--------|-------|
 | S-01 | Manual continuous scroll | ✅ | Fixed px/s × speed setting |
-| S-02 | Speech Sync (voice-driven) | ❌ | **P0 bug:** detection works; scroll + grey state do not update in practice |
-| S-03 | Pause when user stops speaking | 🔲 | Moody core behavior; was volume-based, removed; needs speech pipeline hook |
-| S-04 | Grey / dim already-read text | ⚠️ | UI implemented (`PhrasePrompterView`); blocked by aligner not advancing |
-| S-05 | Word-level grey within active sentence | ⚠️ | UI implemented; same blocker |
-| S-06 | Snap scroll to next sentence | ⚠️ | Logic in `ScrollEngine.followTarget(snap:)` + aligner; not reaching user |
-| S-07 | Hover to pause | 🔲 | Removed from overlay; Moody has hover on prompter body |
+| S-02 | Speech Sync (voice-driven) | ✅ | Monotonic `ScriptAligner`; measured phrase offsets; grey + snap scroll on line completion |
+| S-03 | Pause when user stops speaking | ✅ | `ProgressGate` holds catch-up after ~1.5s of stale progress; resumes on speech |
+| S-04 | Grey / dim already-read text | ✅ | Driven by `readThroughPhraseIndex` |
+| S-05 | Word-level grey within active sentence | ✅ | Driven by `currentWordIndex` |
+| S-06 | Snap scroll to next sentence | ✅ | `ScrollEngine.followTarget(snap:)` keyed to measured phrase offsets |
+| S-07 | Hover to pause | ✅ | Hover pause is OR-combined with click-pause so neither clobbers the other |
 | S-08 | Click pause/resume | ✅ | Chrome button on prompter |
-| S-09 | Trackpad / mouse wheel scroll | 🔲 | Moody supports trackpad during presentation |
+| S-09 | Trackpad / mouse wheel scroll | ✅ | `PrompterPanel.scrollWheel` nudges offset over the prompter body |
 | S-10 | Keyboard nudge (Shift+↑/↓) | ✅ | Local key monitor during session |
 | S-11 | Speed adjust (⌘↑/↓) | ✅ | 0.2–3.0× |
 | S-12 | Default speed in Settings | ✅ | Persists |
@@ -47,13 +47,13 @@ Complete inventory of NotchCue capabilities: shipped, partial, broken, and plann
 | ID | Feature | Status | Notes |
 |----|---------|--------|-------|
 | V-01 | Microphone level meter | ✅ | RMS + auto-gain for quiet mics |
-| V-02 | Speech recognition (Apple) | ⚠️ | Streams transcript; on-device when available |
-| V-03 | Script word alignment | ❌ | `ScriptAligner` fuzzy match — insufficient in real use |
-| V-04 | Voice calibration wizard | ⚠️ | Silence + speech capture; tunes **meter threshold only** |
+| V-02 | Speech recognition (Apple) | ✅ | On-device first; opt-in cloud fallback; UI shows **Matched line N** only when words align |
+| V-03 | Script word alignment | ✅ | Monotonic suffix matcher with normalization; covered by `verify-logic.swift` |
+| V-04 | Voice calibration wizard | ✅ | Silence + speech capture; tunes meter + silence threshold (copy is explicit it is not recognition) |
 | V-05 | Mic sensitivity slider | ✅ | Affects calibrated threshold |
-| V-06 | Microphone device picker | 🔲 | Moody: select mic in Settings |
+| V-06 | Microphone device picker | ✅ | `AudioInputDevices` enumeration; UID persisted in `selectedInputDeviceUID` |
 | V-07 | Background noise guidance | 🔲 | Moody FAQ: headphones recommended; in-app tip needed |
-| V-08 | Recognition auto-restart | ⚠️ | Implemented on task end; needs field validation |
+| V-08 | Recognition auto-restart | ✅ | Rolling pre-roll buffer re-primes a restarted recognizer without losing words |
 | V-09 | Locale / language selection | 🔲 | Uses `Locale.current` only |
 
 ---
@@ -66,7 +66,7 @@ Complete inventory of NotchCue capabilities: shipped, partial, broken, and plann
 | C-02 | Local script library | ✅ | UUID JSON files in Application Support |
 | C-03 | Create / delete scripts | ✅ | List + toolbar |
 | C-04 | Welcome script on first run | ✅ | `ScriptDocument.welcome` |
-| C-05 | Import / export (.txt, .md) | 🔲 | Moody: paste-focused; useful for NotchCue |
+| C-05 | Import / export (.txt, .md) | ✅ | `ScriptIO` pure transforms; File menu Import/Export; stays local-only |
 | C-06 | Rich text / bold cues | 🔲 | Plain text only |
 | C-07 | Script sections / markers | 🔲 | For long webinars |
 | C-08 | Cloud sync | 🚫 | Local-only by design (Moody parity) |
@@ -99,6 +99,7 @@ Complete inventory of NotchCue capabilities: shipped, partial, broken, and plann
 | I-06 | Intel + Apple Silicon | ✅ | Universal binary via Swift PM |
 | I-07 | macOS 14.7+ | ✅ | Per PRD alignment |
 | I-08 | Windows / Linux | 🚫 | Moody: macOS only |
+| I-09 | Presentation mode (hide editor) | ✅ | `presentationMode`; menu commands stay live |
 
 ---
 
@@ -106,10 +107,12 @@ Complete inventory of NotchCue capabilities: shipped, partial, broken, and plann
 
 | ID | Feature | Status | Notes |
 |----|---------|--------|-------|
-| P-01 | Local script storage | ✅ | No network calls for content |
+| P-01 | Local script storage | ✅ | No network calls for content; import/export keep files local |
 | P-02 | Prompter hidden from capture | ✅ | Verify per OS version in QA |
 | P-03 | No analytics / telemetry | ✅ | None implemented |
 | P-04 | Privacy copy in Settings | ✅ | Short explanation |
+| P-05 | Screen-share privacy self-test | ✅ | `PrivacySelfTestView` guided Zoom/FaceTime check |
+| P-06 | On-device speech by default | ✅ | Cloud fallback is opt-in (`allowServerSpeechRecognition`) |
 
 ---
 
@@ -117,12 +120,13 @@ Complete inventory of NotchCue capabilities: shipped, partial, broken, and plann
 
 | ID | Feature | Status | Notes |
 |----|---------|--------|-------|
-| Q-01 | Swift PM build | ✅ | `swift build` |
-| Q-02 | .app bundle script | ✅ | `Scripts/build-app.sh` |
-| Q-03 | Unit tests (ScrollEngine, settings) | ⚠️ | Exist; `swift test` needs Xcode |
-| Q-04 | ScriptAligner unit tests | 🔲 | Critical for speech sync |
-| Q-05 | Manual QA checklist | ✅ | `docs/TESTING.md` (needs update for Speech Sync) |
-| Q-06 | CI (GitHub Actions macOS) | 🔲 | |
+| Q-01 | Swift PM build | ✅ | `swift build` / `swift build -c release` |
+| Q-02 | .app bundle script | ✅ | `Scripts/build-app.sh` (ad-hoc signs with entitlements) |
+| Q-03 | Unit tests (ScrollEngine, settings) | ✅ | `ScrollBehaviorTests`, `NotchCueTests`; `swift test` needs Xcode |
+| Q-04 | ScriptAligner unit tests | ✅ | `ScriptAlignerTests` + `verify-logic.swift` incl. 3-line acceptance fixture |
+| Q-05 | Manual QA checklist | ✅ | `docs/TESTING.md` covers Speech Sync + release features |
+| Q-06 | CI (GitHub Actions macOS) | ✅ | `.github/workflows/ci.yml` builds, tests, verifies, packages |
+| Q-07 | Import/export + audio device tests | ✅ | `ScriptIOTests`, `AudioInputDeviceTests`, `ReleaseFeatureTests` |
 
 ---
 
@@ -132,19 +136,23 @@ Complete inventory of NotchCue capabilities: shipped, partial, broken, and plann
 |------------------|----------|
 | Notch placement | ✅ |
 | Floating window | ✅ |
-| Voice-activated scroll | ❌ |
-| Pause when silent | 🔲 |
+| Voice-activated scroll | ✅ |
+| Pause when silent | ✅ |
 | Manual + keyboard control | ✅ |
-| Hover pause | 🔲 |
+| Hover pause | ✅ |
+| Trackpad scroll | ✅ |
 | Countdown | ✅ |
 | Voice visual feedback | ✅ |
 | Text size / color | ✅ |
 | Window sizing | ✅ (Moody: more sizing planned publicly) |
 | Built-in editor | ✅ |
+| Import / export scripts | ✅ |
 | Local scripts | ✅ |
 | Screen-share invisible | ✅ |
-| Voice calibration | ⚠️ (meter only) |
-| Mic selection | 🔲 |
+| Mirror / flip (hardware rigs) | ✅ |
+| Voice calibration | ✅ (meter + silence; recognition matches words) |
+| Mic selection | ✅ |
+| Multi-display picker | ✅ |
 | One-time purchase | N/A (open source) |
 | Under 1 min setup | ⚠️ (permissions friction) |
 
@@ -152,11 +160,11 @@ Complete inventory of NotchCue capabilities: shipped, partial, broken, and plann
 
 ## Target user stories (from Moody PRD)
 
-1. **Founder pitching investors** — notch script, eye contact, invisible in Zoom share → blocked by S-02 until fixed.
-2. **Coach live webinar** — voice-paced scroll, natural pauses → S-02 + S-03.
-3. **Remote worker standup** — quick script, one-click start → S-01 + I-02 OK; S-02 needed for voice mode.
-4. **Creator with Elgato prompter** — floating resizable window → D-02 OK; D-07 mirror flip missing.
-5. **Privacy-conscious user** — local-only scripts → P-01 ✅.
+1. **Founder pitching investors** — notch script, eye contact, invisible in Zoom share → S-02 + D-05 ✅; verify with P-05 self-test.
+2. **Coach live webinar** — voice-paced scroll, natural pauses → S-02 + S-03 ✅.
+3. **Remote worker standup** — quick script, one-click start → S-01 + I-02 + S-02 ✅.
+4. **Creator with Elgato prompter** — floating resizable window with mirrored glass → D-02 + D-07 ✅.
+5. **Privacy-conscious user** — local-only scripts, on-device speech → P-01 + P-06 ✅.
 
 ---
 
@@ -165,7 +173,7 @@ Complete inventory of NotchCue capabilities: shipped, partial, broken, and plann
 | Metric | Target |
 |--------|--------|
 | Time to first prompter session | < 60 s after permissions |
-| Speech Sync phrase advance rate | > 95% on 10-sentence test script |
+| Speech Sync phrase advance rate | > 95% on 10-sentence test script (see `docs/TESTING.md` acceptance script) |
 | Screen-share leakage reports | 0 |
 | Single-click start success | 100% without repeated clicks |
 

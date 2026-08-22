@@ -11,6 +11,9 @@ final class VoiceMonitor: ObservableObject {
     @Published private(set) var permissionGranted = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var inputDeviceName: String = "Default microphone"
+    /// Input devices the user can pick from in Settings. Refreshed on demand —
+    /// the audio HAL has no cheap change notification we depend on here.
+    @Published private(set) var availableInputDevices: [AudioInputDevice] = []
 
     private var engine = AVAudioEngine()
     private var calibrationSamples: [Double] = []
@@ -92,6 +95,9 @@ final class VoiceMonitor: ObservableObject {
         engine = AVAudioEngine()
 
         let input = engine.inputNode
+        // Bind a specific input device before the graph is wired/started.
+        // Accessing `inputNode` above has realized the underlying AUHAL unit.
+        applySelectedInputDevice()
         let mixer = engine.mainMixerNode
         let output = engine.outputNode
         let format = input.outputFormat(forBus: 0)
@@ -134,6 +140,52 @@ final class VoiceMonitor: ObservableObject {
         isSpeaking = false
         speechHangoverUntil = nil
         sessionPeak = 0.000_001
+    }
+
+    /// Re-read the available input devices from the audio HAL. Cheap enough to
+    /// call when the Settings pane appears or the picker is opened.
+    func refreshInputDevices() {
+        availableInputDevices = AudioInputDevices.available()
+    }
+
+    /// Change the active input device and restart the engine cleanly so the new
+    /// device is bound and its tap reinstalled. Persists the choice (empty UID =
+    /// system default). Safe to call whether or not monitoring is running.
+    func selectInputDevice(uid: String, settings: AppSettings) {
+        settings.selectedInputDeviceUID = uid
+        refreshInputDevices()
+        guard isRunning else {
+            refreshInputDeviceName()
+            return
+        }
+        stopMonitoring()
+        startMonitoring()
+    }
+
+    /// Bind the engine's input node to the persisted device. A no-op (system
+    /// default) when no device is selected or the saved device is unplugged.
+    private func applySelectedInputDevice() {
+        let uid = AppSettings.shared.selectedInputDeviceUID
+        guard !uid.isEmpty else { return }
+
+        let devices = AudioInputDevices.available()
+        guard var deviceID = AudioInputDevices.deviceID(forUID: uid, in: devices) else {
+            errorMessage = "Selected microphone isn’t connected. Using system default."
+            return
+        }
+        guard let audioUnit = engine.inputNode.audioUnit else { return }
+
+        let status = AudioUnitSetProperty(
+            audioUnit,
+            kAudioOutputUnitProperty_CurrentDevice,
+            kAudioUnitScope_Global,
+            0,
+            &deviceID,
+            UInt32(MemoryLayout<AudioDeviceID>.size)
+        )
+        if status != noErr {
+            errorMessage = "Could not select that microphone (error \(status)). Using system default."
+        }
     }
 
     func beginCalibrationSilence() {
@@ -216,6 +268,12 @@ final class VoiceMonitor: ObservableObject {
     }
 
     private func refreshInputDeviceName() {
+        let uid = AppSettings.shared.selectedInputDeviceUID
+        if !uid.isEmpty,
+           let selected = AudioInputDevices.available().first(where: { $0.uid == uid }) {
+            inputDeviceName = selected.name
+            return
+        }
         if let device = AVCaptureDevice.default(for: .audio) {
             inputDeviceName = device.localizedName
         } else {

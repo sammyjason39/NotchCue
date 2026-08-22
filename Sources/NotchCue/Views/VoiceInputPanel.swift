@@ -9,6 +9,7 @@ struct VoiceInputPanel: View {
     private var monitor: VoiceMonitor { appState.voiceMonitor }
     private var settings: AppSettings { appState.settings }
     private var threshold: Double { settings.effectiveSpeechThreshold() }
+    private var speech: SpeechSyncService { appState.speechSync }
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 6 : 10) {
@@ -31,8 +32,9 @@ struct VoiceInputPanel: View {
     }
 
     private var borderColor: Color {
-        if settings.scrollMode == .voice, !appState.speechSync.transcript.isEmpty { return .green.opacity(0.6) }
-        if monitor.isSpeaking { return .green.opacity(0.6) }
+        if settings.scrollMode == .voice, speech.hasMatchedScript { return .green.opacity(0.6) }
+        if settings.scrollMode == .voice, speech.hasTranscript { return .cyan.opacity(0.5) }
+        if monitor.isSpeaking { return .green.opacity(0.4) }
         if monitor.isRunning { return Color.primary.opacity(0.08) }
         return Color.orange.opacity(0.4)
     }
@@ -72,14 +74,23 @@ struct VoiceInputPanel: View {
     }
 
     private var statusColor: Color {
-        if settings.scrollMode == .voice, !appState.speechSync.transcript.isEmpty { return .green }
+        if settings.scrollMode == .voice, speech.hasMatchedScript { return .green }
+        if settings.scrollMode == .voice, speech.hasTranscript { return .cyan }
         if monitor.isSpeaking { return .green }
         return .secondary
     }
 
     private var statusLabel: String {
         if settings.scrollMode == .voice, appState.isPrompterActive {
-            return appState.speechSync.transcript.isEmpty ? "Read script…" : "Synced"
+            if speech.hasMatchedScript {
+                let current = speech.activePhraseIndex + 1
+                let total = max(1, speech.phrases.count)
+                return "Matched line \(current) of \(total)"
+            }
+            if speech.hasTranscript {
+                return "Listening — matching words…"
+            }
+            return "Read script aloud…"
         }
         return monitor.isSpeaking ? "Voice detected" : "Listening…"
     }
@@ -140,7 +151,7 @@ struct VoiceInputPanel: View {
                     Spacer()
 
                     if settings.scrollMode == .voice {
-                        Text("Speech sync — reads your words and scrolls to the next sentence")
+                        Text("Speech Sync — finished lines turn grey and scroll forward")
                             .font(.caption)
                             .foregroundStyle(.blue)
                     } else if !settings.voiceCalibrated {
@@ -154,7 +165,7 @@ struct VoiceInputPanel: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
 
-                if let error = monitor.errorMessage {
+                if let error = speech.errorMessage ?? monitor.errorMessage {
                     Text(error)
                         .font(.caption)
                         .foregroundStyle(.orange)
@@ -168,16 +179,21 @@ struct VoiceInputPanel: View {
         let norm = monitor.normalizedLevel(settings: settings)
         let thr = threshold
         let gain = monitor.effectiveGain(settings: settings)
-        if settings.scrollMode == .voice, !appState.speechSync.transcript.isEmpty {
-            let phrase = appState.speechSync.activePhraseIndex + 1
-            return String(format: "phrase %d · gain %.0f× · “%@”",
-                          phrase, gain, truncatedTranscript)
+        if settings.scrollMode == .voice, appState.isPrompterActive {
+            return String(
+                format: "word %d · line %d/%d · gain %.0f× · “%@”",
+                speech.currentWordIndex,
+                speech.activePhraseIndex + 1,
+                max(1, speech.phrases.count),
+                gain,
+                truncatedTranscript
+            )
         }
         return String(format: "level %.3f · threshold %.3f · gain %.0f×", norm, thr, gain)
     }
 
     private var truncatedTranscript: String {
-        let t = appState.speechSync.transcript
+        let t = speech.transcript
         if t.count <= 40 { return t }
         return "…" + t.suffix(40)
     }
@@ -188,19 +204,20 @@ struct PrompterVoiceBar: View {
     @ObservedObject var monitor: VoiceMonitor
     let threshold: Double
     let settings: AppSettings
+    var isSynced: Bool = false
 
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: monitor.isSpeaking ? "mic.fill" : "mic")
                 .font(.caption2)
-                .foregroundStyle(monitor.isSpeaking ? .green : .white.opacity(0.7))
+                .foregroundStyle(isSynced ? .green : (monitor.isSpeaking ? .green : .white.opacity(0.7)))
 
             GeometryReader { geo in
                 let fillW = geo.size.width * monitor.displayLevel(threshold: threshold, settings: settings)
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.15))
                     Capsule()
-                        .fill(monitor.isSpeaking ? Color.green : Color.cyan)
+                        .fill(isSynced || monitor.isSpeaking ? Color.green : Color.cyan)
                         .frame(width: max(4, fillW))
                     Rectangle()
                         .fill(Color.orange)
@@ -210,6 +227,6 @@ struct PrompterVoiceBar: View {
             }
         }
         .frame(width: 72, height: 12)
-        .help(monitor.isSpeaking ? "Voice detected — scrolling" : "Speak to cross the orange line")
+        .help(isSynced ? "Script matched — scrolling" : (monitor.isSpeaking ? "Voice detected" : "Speak to cross the orange line"))
     }
 }

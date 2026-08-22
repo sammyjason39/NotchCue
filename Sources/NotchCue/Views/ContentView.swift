@@ -28,7 +28,7 @@ struct ContentView: View {
                             Text("Start Prompter")
                         }
                     }
-                    .disabled(appState.isLaunching || appState.isCountingDown)
+                    .disabled(!appState.canStartPrompter)
                     .keyboardShortcut("r", modifiers: [.command, .shift])
                 }
             }
@@ -44,6 +44,34 @@ struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             appState.stopPrompter()
+        }
+        .background(MainWindowAccessor { window in
+            appState.registerEditorWindow(window)
+        })
+    }
+}
+
+/// Captures the hosting NSWindow of the editor so presentation mode can hide and
+/// restore it. Reads `view.window` on the next runloop tick because it isn't set
+/// during `makeNSView`.
+struct MainWindowAccessor: NSViewRepresentable {
+    let onResolve: (NSWindow) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        DispatchQueue.main.async {
+            if let window = view.window {
+                onResolve(window)
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async {
+            if let window = nsView.window {
+                onResolve(window)
+            }
         }
     }
 }
@@ -74,7 +102,7 @@ struct ScriptListView: View {
                 }
             }
         }
-        .navigationTitle("NotchCue")
+        .navigationTitle("Top Notch")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {

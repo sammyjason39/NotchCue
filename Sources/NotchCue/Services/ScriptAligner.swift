@@ -30,15 +30,22 @@ struct ScriptAligner {
 
         let chunks = Self.splitIntoPhrases(script)
         var wordIndex = 0
+        // Dense phrase index. Chunks that normalize to zero words (e.g. a lone
+        // "—" or "...") are skipped, so the raw `enumerated()` offset would be
+        // sparse. `phrase.id` and `WordToken.phraseIndex` are used as array
+        // subscripts into `phrases`, so they MUST stay equal to the phrase's
+        // position in `phrases` — otherwise `phrases[completedPhraseIndex]`
+        // and `spokenWordCount(in:)` index out of bounds and crash.
+        var phraseIndex = 0
 
-        for (id, chunk) in chunks.enumerated() {
+        for chunk in chunks {
             let words = Self.normalize(chunk.text)
             guard !words.isEmpty else { continue }
 
             let endChar = chunk.start + chunk.text.count
 
             phrases.append(Phrase(
-                id: id,
+                id: phraseIndex,
                 text: chunk.text,
                 startCharacter: chunk.start,
                 endCharacter: endChar,
@@ -48,9 +55,10 @@ struct ScriptAligner {
 
             for (i, word) in words.enumerated() {
                 let charIdx = chunk.start + Self.characterOffset(of: i, words: words, in: chunk.text)
-                allWords.append(WordToken(word: word, phraseIndex: id, characterIndex: charIdx))
+                allWords.append(WordToken(word: word, phraseIndex: phraseIndex, characterIndex: charIdx))
                 wordIndex += 1
             }
+            phraseIndex += 1
         }
     }
 
@@ -60,12 +68,16 @@ struct ScriptAligner {
         let spoken = Self.normalize(transcript)
         guard !spoken.isEmpty else { return }
 
-        // Match against the tail of the cumulative transcript to avoid drift.
-        let tail = Array(spoken.suffix(20))
-        let searchFrom = max(0, currentWordIndex - 2)
-        let searchTo = min(allWords.count, currentWordIndex + 35)
+        // Fast path: as soon as the transcript tail matches the next script
+        // word(s), advance — one matching word is enough (no 2-word minimum).
+        var newIndex = forwardMatchEnd(spoken: spoken, from: currentWordIndex)
 
-        var bestEnd = currentWordIndex
+        // Recovery path: backward tail match after recognizer restarts or drift.
+        let tail = Array(spoken.suffix(24))
+        let searchFrom = max(0, newIndex - 2)
+        let searchTo = min(allWords.count, newIndex + 40)
+
+        var bestEnd = newIndex
         var bestScore = 0
 
         for endIndex in searchFrom..<searchTo {
@@ -77,9 +89,35 @@ struct ScriptAligner {
         }
 
         let minScore = tail.count >= 3 ? 2 : 1
-        if bestScore >= minScore, bestEnd > currentWordIndex {
-            currentWordIndex = min(bestEnd, allWords.count)
+        if bestScore >= minScore {
+            newIndex = max(newIndex, min(bestEnd, allWords.count))
         }
+
+        if newIndex > currentWordIndex {
+            currentWordIndex = newIndex
+        }
+    }
+
+    /// Longest run of script words at `start` that matches the end of `spoken`.
+    private func forwardMatchEnd(spoken: [String], from start: Int) -> Int {
+        guard start < allWords.count, !spoken.isEmpty else { return start }
+
+        let maxLen = min(allWords.count - start, spoken.count, 14)
+        guard maxLen > 0 else { return start }
+
+        for len in stride(from: maxLen, through: 1, by: -1) {
+            guard len <= spoken.count else { continue }
+            let spokenSuffix = Array(spoken.suffix(len))
+            var matched = true
+            for i in 0..<len where !matchesAtPosition(spoken: spokenSuffix[i], scriptIndex: start + i) {
+                matched = false
+                break
+            }
+            if matched {
+                return start + len
+            }
+        }
+        return start
     }
 
     /// Last phrase fully spoken (-1 if none finished yet).
@@ -100,23 +138,12 @@ struct ScriptAligner {
         min(completedPhraseIndex + 1, max(0, phrases.count - 1))
     }
 
-    /// Scroll to keep the current spoken word in view; snap to next phrase when one finishes.
+    /// Scroll target for the active line only — stays fixed until the line is
+    /// finished, then jumps to the next (sentence-by-sentence, not word-by-word).
     var scrollCharacterIndex: Int {
         guard !phrases.isEmpty else { return 0 }
-
-        let active = activePhraseIndex
-        if completedPhraseIndex >= 0,
-           active < phrases.count,
-           currentWordIndex > phrases[completedPhraseIndex].lastWordIndex {
-            return phrases[active].startCharacter
-        }
-
-        if currentWordIndex == 0 {
-            return phrases[0].startCharacter
-        }
-
-        let spokenIdx = min(currentWordIndex - 1, allWords.count - 1)
-        return allWords[spokenIdx].characterIndex
+        let active = min(activePhraseIndex, phrases.count - 1)
+        return phrases[active].startCharacter
     }
 
     /// Phrases at or before this index render as "already read" (grey).
@@ -135,6 +162,66 @@ struct ScriptAligner {
 
     mutating func resetProgress() {
         currentWordIndex = 0
+    }
+
+    /// Advance one script word at a time as fresh recognition tokens arrive
+    /// (from `SFTranscriptionSegment` updates). This updates grey state earlier
+    /// than waiting for the full cumulative transcript string to stabilize.
+    mutating func advanceThroughRecognizedWords(_ words: [String]) {
+        for word in words {
+            guard currentWordIndex < allWords.count else { break }
+            if matchesAtCurrentPosition(word) {
+                currentWordIndex += 1
+            }
+        }
+    }
+
+    /// Whether `spoken` completes (or strongly prefixes) the script word at
+    /// `currentWordIndex` — used for low-latency per-word grey, not global fuzzy match.
+    private func matchesAtCurrentPosition(_ spoken: String) -> Bool {
+        guard currentWordIndex < allWords.count else { return false }
+        return matchesAtPosition(spoken: spoken, scriptIndex: currentWordIndex)
+    }
+
+    private func matchesAtPosition(spoken: String, scriptIndex: Int) -> Bool {
+        guard scriptIndex < allWords.count else { return false }
+        let script = allWords[scriptIndex].word
+        if wordsMatch(spoken, script) { return true }
+        return inProgressPrefixMatch(spoken: spoken, script: script)
+    }
+
+    /// Partial recognition often emits a prefix before the full word ("wel" → "welcome").
+    private func inProgressPrefixMatch(spoken: String, script: String) -> Bool {
+        guard spoken.count >= 2, script.count >= 3 else { return false }
+        if script.hasPrefix(spoken) { return true }
+        if spoken.count >= 3, spoken.hasPrefix(script) { return true }
+        return false
+    }
+
+    // MARK: - Diagnostics
+
+    /// Read-only snapshot of the core alignment state used to diagnose Speech Sync.
+    /// Purely derived from existing state; reading it never mutates the aligner.
+    struct Diagnostics: Equatable {
+        let phraseCount: Int
+        let wordCount: Int
+        let currentWordIndex: Int
+        let completedPhraseIndex: Int
+        let activePhraseIndex: Int
+        let readThroughPhraseIndex: Int
+        let scrollCharacterIndex: Int
+    }
+
+    var diagnostics: Diagnostics {
+        Diagnostics(
+            phraseCount: phrases.count,
+            wordCount: allWords.count,
+            currentWordIndex: currentWordIndex,
+            completedPhraseIndex: completedPhraseIndex,
+            activePhraseIndex: activePhraseIndex,
+            readThroughPhraseIndex: readThroughPhraseIndex,
+            scrollCharacterIndex: scrollCharacterIndex
+        )
     }
 
     // MARK: - Matching
@@ -191,6 +278,9 @@ struct ScriptAligner {
 
     // MARK: - Text processing
 
+    /// One phrase per line the author typed. Breaks only on newline — not on
+    /// periods or word count — so a single editor row stays one flowing block
+    /// in the prompter (SwiftUI wraps long lines naturally).
     private static func splitIntoPhrases(_ script: String) -> [(text: String, start: Int)] {
         var results: [(String, Int)] = []
         var current = ""
@@ -210,13 +300,22 @@ struct ScriptAligner {
 
         while i < script.endIndex {
             let ch = script[i]
-            current.append(ch)
 
-            if ".!?\n".contains(ch) {
-                flush(upTo: script.index(after: i))
-            } else if current.split(separator: " ").count >= 12, ch == " " {
-                flush(upTo: script.index(after: i))
+            if ch == "\r" {
+                i = script.index(after: i)
+                continue
             }
+
+            if ch == "\n" {
+                flush(upTo: script.index(after: i))
+                i = script.index(after: i)
+                continue
+            }
+
+            if current.isEmpty {
+                currentStart = script.distance(from: script.startIndex, to: i)
+            }
+            current.append(ch)
             i = script.index(after: i)
         }
 
@@ -228,36 +327,90 @@ struct ScriptAligner {
     }
 
     static func normalize(_ text: String) -> [String] {
-        text.lowercased()
-            .replacingOccurrences(of: "'", with: "'")
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }
-            .map { word in
-                switch word {
-                case "im": return "i'm"
-                case "dont": return "don't"
-                case "cant": return "can't"
-                case "wont": return "won't"
-                case "its": return "it's"
-                case "u": return "you"
-                default: return word
-                }
+        // Tokenize on whitespace/punctuation but keep apostrophes that sit
+        // *inside* a word, so contractions ("don't", "i'm") stay one token and
+        // tokenize identically whether the source used a straight ('), curly (’),
+        // or backtick (`) apostrophe. The previous implementation split on every
+        // non-alphanumeric, turning "don't" into ["don", "t"] and making script
+        // and transcript words mismatch.
+        let lowered = text.lowercased()
+        var tokens: [String] = []
+        var current = ""
+
+        func flush() {
+            guard !current.isEmpty else { return }
+            // Drop any leading/trailing apostrophes left after tokenizing
+            // (e.g. a stray quote or a possessive "dogs'" -> "dogs").
+            while current.hasPrefix("'") { current.removeFirst() }
+            while current.hasSuffix("'") { current.removeLast() }
+            if !current.isEmpty { tokens.append(current) }
+            current = ""
+        }
+
+        for scalar in lowered.unicodeScalars {
+            if CharacterSet.alphanumerics.contains(scalar) {
+                current.unicodeScalars.append(scalar)
+            } else if scalar == "'" || scalar == "\u{2019}" || scalar == "`" {
+                // Keep an apostrophe only when it joins two word characters.
+                if current.isEmpty { continue }
+                current.append("'")
+            } else {
+                flush()
             }
+        }
+        flush()
+
+        return tokens.map(expandContraction)
+    }
+
+    /// Map common apostrophe-less ASR spellings onto the script's contraction form.
+    private static func expandContraction(_ word: String) -> String {
+        switch word {
+        case "im": return "i'm"
+        case "dont": return "don't"
+        case "cant": return "can't"
+        case "wont": return "won't"
+        case "its": return "it's"
+        case "thats": return "that's"
+        case "lets": return "let's"
+        case "ive": return "i've"
+        case "youre": return "you're"
+        case "theres": return "there's"
+        case "u": return "you"
+        default: return word
+        }
     }
 
     private static func characterOffset(of wordIndex: Int, words: [String], in text: String) -> Int {
         var searchStart = text.startIndex
         for i in 0..<wordIndex {
-            guard let range = text.range(of: words[i], options: .caseInsensitive, range: searchStart..<text.endIndex) else {
-                continue
+            if let range = text.range(of: searchToken(words[i]), options: .caseInsensitive, range: searchStart..<text.endIndex) {
+                searchStart = range.upperBound
             }
-            searchStart = range.upperBound
         }
-        guard wordIndex < words.count,
-              let range = text.range(of: words[wordIndex], options: .caseInsensitive, range: searchStart..<text.endIndex) else {
-            return 0
+        guard wordIndex < words.count else { return 0 }
+        // Search the leading alphanumeric run rather than the normalized token:
+        // a normalized word can carry an apostrophe or contraction expansion
+        // ("i'm") that the raw text spells differently ("Im"/"I’m").
+        if let range = text.range(of: searchToken(words[wordIndex]), options: .caseInsensitive, range: searchStart..<text.endIndex) {
+            return text.distance(from: text.startIndex, to: range.lowerBound)
         }
-        return text.distance(from: text.startIndex, to: range.lowerBound)
+        // Last resort: keep positions non-decreasing instead of snapping to 0.
+        return text.distance(from: text.startIndex, to: searchStart)
+    }
+
+    /// Leading alphanumeric run of a normalized token, used to locate it in the
+    /// original (un-normalized) script text.
+    private static func searchToken(_ word: String) -> String {
+        var prefix = ""
+        for scalar in word.unicodeScalars {
+            if CharacterSet.alphanumerics.contains(scalar) {
+                prefix.unicodeScalars.append(scalar)
+            } else {
+                break
+            }
+        }
+        return prefix.isEmpty ? word : prefix
     }
 }
 

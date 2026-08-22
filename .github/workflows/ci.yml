@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: Build, test, and package
+    runs-on: macos-14
+    env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain versions
+        run: |
+          xcode-select -p
+          swift --version
+
+      - name: Debug build
+        run: swift build
+
+      - name: Release build
+        run: swift build -c release
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Verify core logic (standalone)
+        run: swift Scripts/verify-logic.swift
+
+      - name: Package .app bundle
+        run: ./Scripts/build-app.sh
+
+      - name: Confirm the bundle is a universal binary
+        run: |
+          ARCHS="$(lipo -archs "dist/Top Notch.app/Contents/MacOS/TopNotch")"
+          echo "architectures: $ARCHS"
+          for required in arm64 x86_64; do
+            case " $ARCHS " in
+              *" $required "*) ;;
+              *) echo "Missing $required slice (got: $ARCHS)"; exit 1 ;;
+            esac
+          done
+
+      - name: Confirm entitlements are signed into the bundle
+        run: codesign -d --entitlements - "dist/Top Notch.app"
+
+      - name: Create DMG installer
+        run: chmod +x Scripts/create-dmg.sh && ./Scripts/create-dmg.sh --skip-build
+
+      - name: Upload app artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Top-Notch-app
+          path: dist/Top Notch.app
+          if-no-files-found: warn
+
+      - name: Upload DMG artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Top-Notch-dmg
+          path: dist/Top-Notch-*.dmg
+          if-no-files-found: warn

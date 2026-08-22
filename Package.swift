@@ -5,7 +5,7 @@ let package = Package(
     name: "NotchCue",
     platforms: [.macOS(.v14)],
     products: [
-        .executable(name: "NotchCue", targets: ["NotchCue"])
+        .executable(name: "TopNotch", targets: ["NotchCue"])
     ],
     targets: [
         .executableTarget(

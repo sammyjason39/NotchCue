@@ -52,6 +52,12 @@ final class AppSettings: ObservableObject {
         static let selectedScriptID = "selectedScriptID"
         static let inputGain = "inputGain"
         static let speechPeak = "speechPeak"
+        static let allowServerSpeechRecognition = "allowServerSpeechRecognition"
+        static let selectedInputDeviceUID = "selectedInputDeviceUID"
+        static let mirrorHorizontal = "mirrorHorizontal"
+        static let mirrorVertical = "mirrorVertical"
+        static let presentationMode = "presentationMode"
+        static let selectedDisplayNumber = "selectedDisplayNumber"
     }
 
     @Published var displayMode: PrompterDisplayMode {
@@ -108,9 +114,52 @@ final class AppSettings: ObservableObject {
     @Published var speechPeak: Double {
         didSet { persist() }
     }
+    /// Off by default: Speech Sync stays on-device (private). When on-device
+    /// recognition is unavailable for the language, the user may opt in to
+    /// Apple's server-based recognition, which sends audio off the machine.
+    @Published var allowServerSpeechRecognition: Bool {
+        didSet { persist() }
+    }
+    /// Persisted Core Audio device UID for the chosen microphone. Empty string
+    /// means "follow the system default input", which is the out-of-box state.
+    @Published var selectedInputDeviceUID: String {
+        didSet { persist() }
+    }
+    /// Mirror the prompter text horizontally for beam-splitter teleprompter
+    /// glass. Only takes effect in floating mode (hardware rigs use the floating
+    /// window over the glass); see `effectiveMirrorHorizontal`.
+    @Published var mirrorHorizontal: Bool {
+        didSet { persist() }
+    }
+    /// Flip the prompter text vertically for rigs whose mirror inverts top/bottom.
+    /// Only takes effect in floating mode; see `effectiveMirrorVertical`.
+    @Published var mirrorVertical: Bool {
+        didSet { persist() }
+    }
+    /// Hide the main editor window while the prompter is running. Menu commands
+    /// (Stop, speed) stay usable because they are app-level shortcuts.
+    @Published var presentationMode: Bool {
+        didSet { persist() }
+    }
+    /// Core Graphics display number the prompter should open on. `0` means
+    /// "automatic" — follow the active/main display. Unknown numbers fall back
+    /// to the main display, so unplugging a screen never strands the prompter.
+    @Published var selectedDisplayNumber: Int {
+        didSet { persist() }
+    }
 
     var textColor: Color {
         Color(hex: textColorHex) ?? .white
+    }
+
+    /// Mirroring is a hardware-teleprompter concern and only applies to the
+    /// floating window, never the notch placement.
+    var effectiveMirrorHorizontal: Bool {
+        mirrorHorizontal && displayMode == .floating
+    }
+
+    var effectiveMirrorVertical: Bool {
+        mirrorVertical && displayMode == .floating
     }
 
     private let defaults = UserDefaults.standard
@@ -131,6 +180,12 @@ final class AppSettings: ObservableObject {
         inputGain = defaults.object(forKey: Keys.inputGain) as? Double ?? 1.0
         speechPeak = defaults.object(forKey: Keys.speechPeak) as? Double ?? 0.25
         countdownSeconds = defaults.object(forKey: Keys.countdownSeconds) as? Int ?? 0
+        allowServerSpeechRecognition = defaults.bool(forKey: Keys.allowServerSpeechRecognition)
+        selectedInputDeviceUID = defaults.string(forKey: Keys.selectedInputDeviceUID) ?? ""
+        mirrorHorizontal = defaults.bool(forKey: Keys.mirrorHorizontal)
+        mirrorVertical = defaults.bool(forKey: Keys.mirrorVertical)
+        presentationMode = defaults.bool(forKey: Keys.presentationMode)
+        selectedDisplayNumber = defaults.integer(forKey: Keys.selectedDisplayNumber)
         voiceCalibrated = defaults.bool(forKey: Keys.voiceCalibrated)
         showVoiceMeter = defaults.object(forKey: Keys.showVoiceMeter) as? Bool ?? true
         if let idString = defaults.string(forKey: Keys.selectedScriptID),
@@ -194,6 +249,12 @@ final class AppSettings: ObservableObject {
         defaults.set(selectedScriptID?.uuidString, forKey: Keys.selectedScriptID)
         defaults.set(inputGain, forKey: Keys.inputGain)
         defaults.set(speechPeak, forKey: Keys.speechPeak)
+        defaults.set(allowServerSpeechRecognition, forKey: Keys.allowServerSpeechRecognition)
+        defaults.set(selectedInputDeviceUID, forKey: Keys.selectedInputDeviceUID)
+        defaults.set(mirrorHorizontal, forKey: Keys.mirrorHorizontal)
+        defaults.set(mirrorVertical, forKey: Keys.mirrorVertical)
+        defaults.set(presentationMode, forKey: Keys.presentationMode)
+        defaults.set(selectedDisplayNumber, forKey: Keys.selectedDisplayNumber)
     }
 }
 

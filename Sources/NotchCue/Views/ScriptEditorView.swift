@@ -46,7 +46,7 @@ struct ScriptEditorView: View {
                     }
                     .controlSize(.large)
                     .buttonStyle(.borderedProminent)
-                    .disabled(appState.isLaunching || appState.isCountingDown)
+                    .disabled(!appState.canStartPrompter)
                     .keyboardShortcut("r", modifiers: [.command, .shift])
                 }
 

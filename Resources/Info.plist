@@ -4,14 +4,18 @@
 <dict>
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>Top Notch</string>
     <key>CFBundleExecutable</key>
-    <string>NotchCue</string>
+    <string>TopNotch</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.notchcue.app</string>
+    <string>com.topnotch.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>NotchCue</string>
+    <string>Top Notch</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -23,9 +27,9 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>NotchCue uses your microphone to hear what you say and scroll the script to match your words.</string>
+    <string>Top Notch uses your microphone to hear what you say and scroll the script to match your words.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>NotchCue uses speech recognition to match what you say against your script and scroll to the next sentence automatically.</string>
+    <string>Top Notch uses speech recognition to match what you say against your script and scroll to the next sentence automatically.</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
 </dict>

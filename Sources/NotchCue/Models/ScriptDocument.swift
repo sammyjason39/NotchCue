@@ -16,13 +16,13 @@ struct ScriptDocument: Identifiable, Codable, Equatable {
     static let welcome = ScriptDocument(
         title: "Welcome Script",
         body: """
-        Welcome to NotchCue.
+        Welcome to Top Notch.
 
         This teleprompter lives next to your camera so you maintain natural eye contact.
 
         Speak naturally — the text scrolls when you talk and pauses when you pause.
 
-        Hover over the prompter to pause manually. Use Shift + arrow keys to adjust speed and scroll.
+        Hover over the prompter to pause, or click it to hold. Use Shift + arrow keys to nudge scrolling and Command + arrow keys to adjust speed.
 
         Your scripts stay on this Mac. The prompter is invisible during screen sharing.
 

@@ -43,6 +43,7 @@ final class ScrollEngineTests: XCTestCase {
     }
 }
 
+@MainActor
 final class AppSettingsTests: XCTestCase {
     func testEffectiveSpeechThresholdRespectsSensitivity() {
         let settings = AppSettings.shared

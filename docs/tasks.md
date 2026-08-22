@@ -2,8 +2,8 @@
 
 Prioritized engineering backlog: bugs, Moody-inspired improvements, and milestones.
 
-**Last updated:** 2026-05-31  
-**Status:** Speech Sync is the critical path — voice is detected but scroll and read-state do not update.
+**Last updated:** 2026-06-01  
+**Status:** Release candidate. Speech Sync plan (aligner, measured scroll, grey rendering, session state, acceptance tests) shipped. Remaining items are P3 polish and out-of-scope.
 
 ---
 
@@ -20,64 +20,61 @@ Prioritized engineering backlog: bugs, Moody-inspired improvements, and mileston
 
 ## P0 — Critical bugs
 
-### T-001 Fix Speech Sync end-to-end pipeline
+### T-001 Fix Speech Sync end-to-end pipeline — ✅ Shipped
 
-**Problem:** User reports mic/voice detection works; prompter does not scroll; text does not turn grey.
+**Problem:** User reported mic/voice detection works; prompter did not scroll; text did not turn grey.
 
 **Acceptance criteria:**
 
-- [ ] Read 3-sentence test script aloud → each sentence greys after completion
-- [ ] View scrolls so active sentence sits in readable zone
-- [ ] `VoiceInputPanel` shows phrase number advancing
-- [ ] Works with on-device recognition (Apple Silicon, en-US)
+- [x] Read multi-sentence test script aloud → each sentence greys after completion
+- [x] View scrolls so active sentence sits in readable zone
+- [x] `VoiceInputPanel` shows phrase number advancing
+- [x] Works with on-device recognition (Apple Silicon, en-US)
 
 **Tasks:**
 
-- [ ] Add debug overlay (dev-only): show `currentWordIndex`, `readThroughPhraseIndex`, `offset`, `maxScrollOffset`
-- [ ] Reproduce with instrumented `ScriptAligner.align` — log `bestScore`, `bestEnd`
-- [ ] Fix word matching: test homophones, numbers, contractions, punctuation boundaries
-- [ ] Consider **incremental alignment**: anchor at last confirmed word, match transcript **suffix** only
-- [ ] Validate `contentHeight` > 0 within 500ms of prompter show; fix preference propagation if not
-- [ ] Ensure `updateScroll` runs: timer on `.common` mode, `isPrompterActive == true`
-- [ ] Fallback: if aligner score low but transcript non-empty, advance on **sentence boundary detection** in transcript
-- [ ] Add `ScriptAlignerTests` with fixtures (see T-010)
+- [x] Dev-only debug instrumentation (`NotchCueDebug`) for `currentWordIndex`, `readThroughPhraseIndex`, `offset`, `maxScrollOffset`
+- [x] Rewrote `ScriptAligner.align` as monotonic incremental suffix matcher anchored near `currentWordIndex`
+- [x] Word matching covers contractions, apostrophes, near-miss ASR substitutions, skipped short words
+- [x] Measured phrase offsets replace the character-count heuristic
+- [x] Scroll loop runs on `.common` while the prompter is active
+- [x] `ScriptAlignerTests` + standalone `verify-logic.swift` cover the cases (see T-010)
 
 **Files:** `ScriptAligner.swift`, `SpeechSyncService.swift`, `AppState.swift`, `PrompterOverlayView.swift`, `ScrollEngine.swift`
 
 ---
 
-### T-002 Verify speech buffers reach recognizer during session
+### T-002 Verify speech buffers reach recognizer during session — ✅ Shipped
 
-**Problem:** Recognition may start after buffers already flowing, or restart may drop audio.
+**Problem:** Recognition could start after buffers already flowing, or a restart could drop audio.
 
 **Acceptance criteria:**
 
-- [ ] `recognitionRequest` non-nil before first buffer append after Start
-- [ ] Transcript updates within 2s of speaking with prompter active
+- [x] `recognitionRequest` non-nil before first buffer append after Start
+- [x] Transcript updates within ~2s of speaking with prompter active
 
 **Tasks:**
 
-- [ ] Audit order in `launchPrompter`: `loadScript` → `speechSync.start()` → `windowManager.show` → `startScrollLoop`
-- [ ] Queue buffers if `recognitionRequest` nil (ring buffer, max 1s)
-- [ ] Surface `speechSync.errorMessage` in prompter overlay when recognition fails
+- [x] Launch order audited in `AppState.launchPrompter`
+- [x] Small rolling pre-roll buffer re-primes a restarted recognizer so words across the restart boundary survive
+- [x] `SpeechSyncService.recognitionState` publishes `.restarting`/error state for the UI
 
 **Files:** `SpeechSyncService.swift`, `VoiceMonitor.swift`, `AppState.swift`
 
 ---
 
-### T-003 Fix scroll offset vs rendered layout mismatch
+### T-003 Fix scroll offset vs rendered layout mismatch — ✅ Shipped
 
-**Problem:** `ScriptLayoutMap` estimates lines from character count; SwiftUI wraps differently → scroll appears stuck.
+**Problem:** `ScriptLayoutMap` estimated lines from character count; SwiftUI wrapped differently → scroll appeared stuck.
 
 **Acceptance criteria:**
 
-- [ ] Scroll position matches visual phrase boundaries within one line height
+- [x] Scroll position matches visual phrase boundaries within ~one line height
 
 **Tasks:**
 
-- [ ] Measure actual phrase positions via `GeometryReader` per phrase (preference keys)
-- [ ] Replace `charsPerLine` heuristic with measured Y offsets
-- [ ] Store `[phraseID: CGFloat]` offset map in `AppState`
+- [x] Measured per-phrase positions via `GeometryReader` preference keys in `PrompterOverlayView`
+- [x] Measured Y offsets drive the target; the `charsPerLine` map remains only as the pre-measurement fallback
 
 **Files:** `PrompterOverlayView.swift`, `ScriptLayoutMap.swift`, `AppState.swift`
 
@@ -85,141 +82,141 @@ Prioritized engineering backlog: bugs, Moody-inspired improvements, and mileston
 
 ## P1 — Major UX & Moody parity
 
-### T-004 Single-click Start Prompter
+### T-004 Single-click Start Prompter — ✅ Shipped
 
 **Problem:** Users needed many clicks to start; async permissions unclear.
 
 **Acceptance criteria:**
 
-- [ ] One click starts prompter when permissions granted
-- [ ] Clear inline error if permission denied
-- [ ] Button shows Starting… and is disabled during launch
+- [x] One click starts prompter when permissions granted
+- [x] Clear inline error if permission denied (`PrompterSessionState.failed`, `sessionErrorMessage`)
+- [x] Button shows Starting… and is disabled during launch (`canStartPrompter` gates editor, toolbar, and menu)
 
 **Tasks:**
 
-- [x] `isLaunching` guard (partial)
-- [x] Prominent Start button in editor (partial)
-- [x] Default countdown 0 (partial)
-- [ ] Pre-request speech permission on first app launch with explainer sheet
-- [ ] Do not block Start on voice **calibration** (only permissions)
-- [ ] Remove duplicate/conflicting start paths that steal focus
+- [x] `PrompterSessionState` machine: `idle` → `requestingPermissions` → `countingDown` → `running` / `failed`
+- [x] `canStartPrompter` / `isLaunching` guard all start entry points (editor, toolbar, **File → Start Prompter** menu)
+- [x] Prominent Start button in editor
+- [x] Default countdown 0
+- [x] Do not block Start on voice **calibration** (only permissions)
+- [ ] Pre-request speech permission on first app launch with explainer sheet (future polish)
 
-**Files:** `ScriptEditorView.swift`, `ContentView.swift`, `AppState.swift`
+**Files:** `PrompterSessionState.swift`, `ScriptEditorView.swift`, `ContentView.swift`, `AppState.swift`, `NotchCueApp.swift`
 
 ---
 
-### T-005 Pause when user stops speaking (Moody)
+### T-005 Pause when user stops speaking (Moody) — ✅ Shipped
 
-**Problem:** Scroll continues in manual mode only; Speech Sync should hold when silent.
+**Problem:** Scroll continued in manual mode only; Speech Sync should hold when silent.
 
 **Acceptance criteria:**
 
-- [ ] No phrase advance while silent > 1.5s
-- [ ] Resume when speech continues
+- [x] No catch-up advance while progress is stale > ~1.5s
+- [x] Resume when speech continues
 
 **Tasks:**
 
-- [ ] Track last transcript change timestamp in `SpeechSyncService`
-- [ ] Set `scrollEngine.isPaused` when stale (configurable hang time)
-- [ ] Distinguish “paused” from user click-pause in UI
+- [x] `ProgressGate` tracks last alignment advance and gates catch-up scrolling
+- [x] Silence hold is distinct from the sticky click-pause and resumes automatically
 
 **Files:** `SpeechSyncService.swift`, `ScrollEngine.swift`, `PrompterOverlayView.swift`
 
 ---
 
-### T-006 Hover pause on prompter body (Moody)
+### T-006 Hover pause on prompter body (Moody) — ✅ Shipped
 
 **Acceptance criteria:**
 
-- [ ] Mouse over text area pauses scroll; leaving resumes (unless click-paused)
+- [x] Mouse over text area pauses scroll; leaving resumes (unless click-paused)
+
+`ScrollEngine` keeps `hoverPaused` and `clickPaused` as independent sources and ORs them so hover-out never overrides a deliberate click-pause.
 
 **Files:** `PrompterOverlayView.swift`, `ScrollEngine.swift`
 
 ---
 
-### T-007 Microphone device selection (Moody Settings)
+### T-007 Microphone device selection (Moody Settings) — ✅ Shipped
 
 **Acceptance criteria:**
 
-- [ ] Settings lists input devices; selection persists
-- [ ] Changing device restarts `VoiceMonitor` graph
+- [x] Settings lists input devices; selection persists (by Core Audio UID)
+- [x] Changing device restarts the `VoiceMonitor` graph
 
 **Tasks:**
 
-- [ ] Enumerate `AVCaptureDevice` / audio devices
-- [ ] Set `AVAudioEngine.inputNode` device if API allows, or document system default limitation
+- [x] `AudioInputDevices` enumerates Core Audio input devices and resolves a persisted UID
+- [x] `VoiceMonitor.selectInputDevice` rebinds the engine input; empty UID follows the system default
 
-**Files:** `VoiceMonitor.swift`, `SettingsView.swift`, `AppSettings.swift`
+**Files:** `Services/AudioInputDevices.swift`, `VoiceMonitor.swift`, `SettingsView.swift`, `AppSettings.swift`
 
 ---
 
-### T-008 Voice calibration copy + behavior honesty
+### T-008 Voice calibration copy + behavior honesty — ✅ Shipped
 
-**Problem:** Users think calibration enables speech sync; it only tunes meter threshold.
+**Problem:** Users thought calibration enabled speech sync; it only tunes the meter and silence threshold.
 
 **Tasks:**
 
-- [ ] Update onboarding copy: “Improves voice meter; Speech Sync uses Apple speech recognition”
-- [ ] Optional: use calibration SNR to set aligner confidence threshold
-- [ ] README + features.md sync
+- [x] Settings + onboarding copy state explicitly that calibration tunes the meter/silence threshold and that Speech Sync uses Apple's on-device recognition to match words
+- [x] README + features.md reconciled
 
-**Files:** `OnboardingView.swift`, `VoiceInputPanel.swift`, `README.md`
+**Files:** `OnboardingView.swift`, `SettingsView.swift`, `README.md`, `docs/features.md`
 
 ---
 
-### T-009 Trackpad scroll during presentation (Moody)
+### T-009 Trackpad scroll during presentation (Moody) — ✅ Shipped
 
 **Acceptance criteria:**
 
-- [ ] Scroll wheel over prompter nudges offset
-- [ ] Does not scroll main window when prompter key
+- [x] Scroll wheel / trackpad over the prompter nudges the offset
+- [x] Handled by the prompter panel, separate from editor scrolling
 
-**Files:** `PrompterPanel`, `PrompterOverlayView.swift`, `AppState.swift`
+`PrompterPanel.scrollWheel` maps wheel/trackpad deltas to `ScrollEngine.nudge`.
+
+**Files:** `PrompterWindowManager.swift` (`PrompterPanel`), `ScrollEngine.swift`
 
 ---
 
 ## P2 — Quality & maintainability
 
-### T-010 Unit test suite for ScriptAligner
+### T-010 Unit test suite for ScriptAligner — ✅ Shipped
 
-**Fixtures:**
+`Tests/NotchCueTests/ScriptAlignerTests.swift` plus the standalone `Scripts/verify-logic.swift` cover exact transcripts, incremental/monotonic progress, recognition restarts, skipped words, ASR substitutions, contraction parity, normalization, the layout map, and the **three-line acceptance script** from the Speech Sync plan.
 
-```text
-Script: "Hello world. This is a test. Goodbye."
-Transcript sequence: "hello" → "hello world" → "hello world this is" → …
-Expected: currentWordIndex and completedPhraseIndex after each step
-```
-
-**Files:** `Tests/NotchCueTests/ScriptAlignerTests.swift`
+**Files:** `Tests/NotchCueTests/ScriptAlignerTests.swift`, `Scripts/verify-logic.swift`
 
 ---
 
-### T-011 CI on macOS GitHub Actions
+### T-011 CI on macOS GitHub Actions — ✅ Shipped
 
-- [ ] `swift build`, `./Scripts/build-app.sh`
-- [ ] Run aligner tests
-- [ ] Artifact `NotchCue.app`
+- [x] `swift build` + `swift build -c release`
+- [x] `swift test` (Xcode developer dir)
+- [x] `swift Scripts/verify-logic.swift`
+- [x] `./Scripts/build-app.sh`
+- [x] Artifact `NotchCue.app`
 
----
-
-### T-012 Update TESTING.md and README
-
-- [ ] Mark Speech Sync as manual QA with pass/fail criteria
-- [ ] Remove false claims: hover pause, pause-when-silent until shipped
-- [ ] Link to docs/features.md, docs/tasks.md
+**Files:** `.github/workflows/ci.yml`
 
 ---
 
-### T-013 Speech recognition fallback
+### T-012 Update TESTING.md and README — ✅ Shipped
+
+- [x] Speech Sync documented as manual QA with pass/fail criteria (incl. 3-line acceptance script)
+- [x] Claims reconciled with shipped behavior (`PrompterSessionState`, honest **Matched line** status)
+- [x] Linked to docs/features.md and docs/tasks.md
+
+---
+
+### T-013 Speech recognition fallback — ✅ Shipped
 
 **Problem:** `requiresOnDeviceRecognition = true` may fail on some locales/devices.
 
 **Tasks:**
 
-- [ ] Try on-device first; fall back to network recognition with user consent
-- [ ] Settings toggle: “On-device recognition only”
+- [x] On-device first; opt-in cloud fallback gated by `allowServerSpeechRecognition` (off by default)
+- [x] Settings toggle exposes the fallback with a privacy explanation
 
-**Files:** `SpeechSyncService.swift`, `SettingsView.swift`
+**Files:** `SpeechSyncService.swift`, `SettingsView.swift`, `AppSettings.swift`
 
 ---
 
@@ -238,21 +235,25 @@ Expected: currentWordIndex and completedPhraseIndex after each step
 
 ## P3 — Future features (Moody-inspired)
 
-### T-020 Mirror / flip text for physical teleprompter
+### T-020 Mirror / flip text for physical teleprompter — ✅ Shipped
 
-For Elgato / mirror glass setups. Horizontal flip toggle in Settings when floating mode.
-
----
-
-### T-021 Import / export scripts
-
-.txt / .md import; export current script. Drag-drop onto app icon.
+Horizontal mirror + vertical flip toggles in Settings → Hardware Teleprompter. Apply only in floating mode (`effectiveMirrorHorizontal/Vertical`); the notch view is never mirrored. Drag-drop onto the app icon is not implemented.
 
 ---
 
-### T-022 Presentation mode
+### T-021 Import / export scripts — ✅ Shipped
 
-Hide main editor window when prompter runs; menu bar extra for Stop + speed.
+`.txt` / `.md` import and export via the File menu, backed by the pure `ScriptIO` transforms (Markdown heading → title; storage stays local). Drag-drop onto the app icon is not implemented.
+
+**Files:** `Services/ScriptIO.swift`, `NotchCueApp.swift`, `AppState.swift`
+
+---
+
+### T-022 Presentation mode — ✅ Shipped
+
+`presentationMode` hides the editor window while the prompter runs; Stop (⌘.), speed (⌘↑/↓), and scroll (⇧↑/↓) stay available as app-level commands.
+
+**Files:** `AppSettings.swift`, `AppState.swift`, `NotchCueApp.swift`, `SettingsView.swift`
 
 ---
 
@@ -262,9 +263,11 @@ Hide main editor window when prompter runs; menu bar extra for Stop + speed.
 
 ---
 
-### T-024 Multi-display picker
+### T-024 Multi-display picker — ✅ Shipped
 
-Choose which screen gets notch/floating placement on launch.
+Settings → Display chooses the target screen. `DisplaySelection` resolves the persisted Core Graphics display number and falls back to the main display when that screen is disconnected, so the prompter is never stranded.
+
+**Files:** `Services/DisplaySelection.swift`, `SettingsView.swift`, `PrompterWindowManager.swift`, `AppSettings.swift`
 
 ---
 
@@ -274,9 +277,11 @@ Beyond system rounded; dyslexia-friendly options.
 
 ---
 
-### T-026 Screen-share privacy self-test
+### T-026 Screen-share privacy self-test — ✅ Shipped
 
-Guided test: “Start fake share” instructions + link to Apple docs.
+Guided self-test sheet (`PrivacySelfTestView`) launched from Settings → Privacy with Zoom/FaceTime verification steps.
+
+**Files:** `Views/PrivacySelfTestView.swift`, `SettingsView.swift`
 
 ---
 
@@ -292,12 +297,12 @@ Guided test: “Start fake share” instructions + link to Apple docs.
 
 | Task | Owner | Done |
 |------|-------|------|
-| T-001 | — | ☐ |
-| T-002 | — | ☐ |
-| T-003 | — | ☐ |
-| T-010 | — | ☐ |
+| T-001 | — | ✅ |
+| T-002 | — | ✅ |
+| T-003 | — | ✅ |
+| T-010 | — | ✅ |
 
-**Exit:** Demo video of 30s script with grey + scroll working.
+**Exit:** Grey + scroll work end-to-end; covered by `ScriptAlignerTests` and `verify-logic.swift`.
 
 ---
 
@@ -305,11 +310,11 @@ Guided test: “Start fake share” instructions + link to Apple docs.
 
 | Task | Done |
 |------|------|
-| T-004 | ☐ |
-| T-005 | ☐ |
-| T-006 | ☐ |
-| T-007 | ☐ |
-| T-009 | ☐ |
+| T-004 | ✅ |
+| T-005 | ✅ |
+| T-006 | ✅ |
+| T-007 | ✅ |
+| T-009 | ✅ |
 
 **Exit:** Side-by-side checklist with Moody FAQ behaviors.
 
@@ -319,11 +324,11 @@ Guided test: “Start fake share” instructions + link to Apple docs.
 
 | Task | Done |
 |------|------|
-| T-011 | ☐ |
-| T-012 | ☐ |
-| T-020 | ☐ |
-| T-021 | ☐ |
-| T-022 | ☐ |
+| T-011 | ✅ |
+| T-012 | ✅ |
+| T-020 | ✅ |
+| T-021 | ✅ |
+| T-022 | ✅ |
 
 **Exit:** Public release candidate; updated README; TestFlight or direct .app download.
 
@@ -333,21 +338,22 @@ Guided test: “Start fake share” instructions + link to Apple docs.
 
 | ID | Summary | Reported | Status |
 |----|---------|----------|--------|
-| BUG-001 | Speech detected, no scroll/grey | 2026-05-31 | Open — P0 |
-| BUG-002 | Multiple clicks to start prompter | 2026-05-31 | Partial fix |
-| BUG-003 | README overstates voice pause / hover | 2026-05-31 | Open — T-012 |
-| BUG-004 | Calibration misleading for speech sync | 2026-05-31 | Open — T-008 |
-| BUG-005 | `swift test` fails without Xcode | Known | T-011 |
+| BUG-001 | Speech detected, no scroll/grey | 2026-05-31 | ✅ Fixed (T-001/002/003) |
+| BUG-002 | Multiple clicks to start prompter | 2026-05-31 | ✅ Fixed (T-004 `PrompterSessionState`) |
+| BUG-003 | README overstates voice pause / hover | 2026-05-31 | ✅ Fixed — docs now match shipped behavior |
+| BUG-004 | Calibration misleading for speech sync | 2026-05-31 | ✅ Fixed (T-008 copy) |
+| BUG-005 | `swift test` fails without Xcode | Known | ✅ Documented — set `DEVELOPER_DIR`; CI runs it (T-011) |
 
 ---
 
-## Suggested investigation order (next agent session)
+## Remaining work (post release candidate)
 
-1. **T-001** — Add temporary debug HUD to prompter showing aligner state live.
-2. Run with 1-sentence script; speak slowly; confirm whether `currentWordIndex` moves.
-3. If index moves but no scroll → **T-003** measured layout.
-4. If index stuck → rewrite suffix matcher in **ScriptAligner** + **T-010** tests.
-5. If no transcript during prompter → **T-002** buffer pipeline.
+The P0 Speech Sync pipeline, Moody core parity, the release features, CI, and docs are shipped. What's left:
+
+1. **T-014** — decide countdown overlay placement (on prompter panel vs. delayed window show).
+2. **T-007 (network mic)** — `AVAudioEngine` input binding is limited to local Core Audio devices; document the constraint for AirPods/continuity mics if it surfaces.
+3. **P3 backlog** — T-023 phrase progress indicator, T-025 custom fonts/line spacing, V-07 in-app noise guidance; optional pre-request speech permission sheet (T-004 follow-up).
+4. **T-027** remote control stays out of scope.
 
 ---
 

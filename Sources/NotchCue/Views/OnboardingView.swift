@@ -6,14 +6,18 @@ struct OnboardingView: View {
 
     @State private var step = 0
     @State private var silenceDone = false
-    @State private var status = "We'll learn your voice in two quick steps."
+    @State private var status = "Two quick steps tune the mic level meter to your voice and room."
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Voice Calibration")
+            Text("Microphone Calibration")
                 .font(.largeTitle.bold())
 
             Text(status)
+                .foregroundStyle(.secondary)
+
+            Text("This sets your input level meter and silence threshold. Word matching during Speech Sync is handled separately by Apple’s on-device speech recognition.")
+                .font(.callout)
                 .foregroundStyle(.secondary)
 
             VoiceInputPanel()
@@ -66,9 +70,9 @@ struct OnboardingView: View {
 
     private var progressSteps: some View {
         VStack(alignment: .leading, spacing: 8) {
-            stepRow(number: 1, title: "Measure silence", done: step > 1)
-            stepRow(number: 2, title: "Speak naturally", done: step > 2)
-            stepRow(number: 3, title: "Ready to present", done: step > 3)
+            stepRow(number: 1, title: "Measure background noise", done: step > 1)
+            stepRow(number: 2, title: "Measure your speaking level", done: step > 2)
+            stepRow(number: 3, title: "Meter calibrated", done: step > 3)
         }
     }
 
@@ -111,7 +115,9 @@ struct OnboardingView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             let done = appState.voiceMonitor.finishCalibration(settings: appState.settings)
             step = done ? 3 : 2
-            status = done ? "Calibration complete. Voice scrolling is ready." : "Try speaking a bit louder."
+            status = done
+                ? "Meter calibrated. The level bar now reflects your voice; Speech Sync recognizes your words on-device."
+                : "Try speaking a bit louder."
         }
     }
 }

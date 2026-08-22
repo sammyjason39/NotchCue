@@ -9,7 +9,7 @@ actor ScriptStore {
 
     private var directoryURL: URL {
         let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        return appSupport.appendingPathComponent("NotchCue/Scripts", isDirectory: true)
+        return appSupport.appendingPathComponent("Top Notch/Scripts", isDirectory: true)
     }
 
     private var indexURL: URL {
